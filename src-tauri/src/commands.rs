@@ -335,10 +335,10 @@ pub async fn psb_get_sub_users(api_key: String) -> Result<serde_json::Value, Str
 }
 
 #[tauri::command]
-pub async fn psb_create_sub_user(api_key: String, sub_type: String) -> Result<serde_json::Value, String> {
+pub async fn psb_create_sub_user(api_key: String, sub_type: String, available_traffic: Option<f64>) -> Result<serde_json::Value, String> {
     let client = ProxyApiClient::new();
     let result = client
-        .psb_create_sub_user(&api_key, &sub_type)
+        .psb_create_sub_user(&api_key, &sub_type, available_traffic)
         .await
         .map_err(|e| format!("Failed to create sub-user: {}", e))?;
     
@@ -426,10 +426,10 @@ pub async fn psb_get_pool_data(api_key: String, pool: String) -> Result<serde_js
 }
 
 #[tauri::command]
-pub async fn psb_get_countries(api_key: String, pool: String) -> Result<serde_json::Value, String> {
+pub async fn psb_get_countries(api_key: String, pool: String, sub_type: Option<String>) -> Result<serde_json::Value, String> {
     let client = ProxyApiClient::new();
     let result = client
-        .psb_get_countries(&api_key, &pool)
+        .psb_get_countries(&api_key, &pool, sub_type.as_deref())
         .await
         .map_err(|e| format!("Failed to get countries: {}", e))?;
     
@@ -575,4 +575,50 @@ pub async fn psb_import_proxy(
     storage
         .save_proxy_force(proxy)
         .map_err(|e| format!("Failed to save proxy: {}", e))
+}
+
+
+// ============================================================================
+// PSB STATIC PROXY COMMANDS
+// ============================================================================
+
+#[tauri::command]
+pub async fn psb_static_package_details(api_key: String, product_id: u32) -> Result<serde_json::Value, String> {
+    ProxyApiClient::new().psb_static_package_details(&api_key, product_id).await.map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+pub async fn psb_static_subscriptions(api_key: String) -> Result<serde_json::Value, String> {
+    ProxyApiClient::new().psb_static_subscriptions(&api_key).await.map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+pub async fn psb_static_buy(
+    api_key: String,
+    product_id: u32,
+    purpose_id: u32,
+    country: String,
+    package_count: u32,
+    auto_renewal: bool,
+    usage_description: Option<String>,
+) -> Result<serde_json::Value, String> {
+    ProxyApiClient::new()
+        .psb_static_buy(&api_key, product_id, purpose_id, &country, package_count, auto_renewal, usage_description.as_deref())
+        .await
+        .map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+pub async fn psb_static_swap(api_key: String, id: u32) -> Result<serde_json::Value, String> {
+    ProxyApiClient::new().psb_static_swap(&api_key, id).await.map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+pub async fn psb_static_renew(api_key: String, id: u32) -> Result<serde_json::Value, String> {
+    ProxyApiClient::new().psb_static_renew(&api_key, id).await.map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+pub async fn psb_static_set_auto_renewal(api_key: String, id: u32, enabled: bool) -> Result<serde_json::Value, String> {
+    ProxyApiClient::new().psb_static_set_auto_renewal(&api_key, id, enabled).await.map_err(|e| e.to_string())
 }

@@ -215,7 +215,10 @@ pub struct PsbPaginationMeta {
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct PsbCountry {
+    /// Pool 1 sends `country_code`/`country_name`, Pool 3 sends `code`/`name`.
+    #[serde(alias = "code")]
     pub country_code: String,
+    #[serde(alias = "name")]
     pub country_name: String,
 }
 
@@ -227,7 +230,7 @@ pub struct PsbFormat {
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct PsbHostname {
-    #[serde(rename = "type")]
+    #[serde(rename = "type", default)]
     pub host_type: String,
     pub name: String,
     pub value: String,
@@ -258,4 +261,19 @@ pub struct PsbPoolData {
 pub struct PsbTrafficStats {
     pub traffic_available: Option<serde_json::Value>,
     pub traffic_used: Option<serde_json::Value>,
+}
+
+#[cfg(test)]
+mod psb_shape_tests {
+    use super::*;
+
+    #[test]
+    fn psb_country_accepts_pool1_and_pool3_shapes() {
+        let p1: Vec<PsbCountry> = serde_json::from_str(r#"[{"country_code":"us","country_name":"United States"}]"#).unwrap();
+        let p3: Vec<PsbCountry> = serde_json::from_str(r#"[{"code":"DE","name":"Germany"}]"#).unwrap();
+        assert_eq!((p1[0].country_code.as_str(), p3[0].country_code.as_str()), ("us", "DE"));
+        assert_eq!(p3[0].country_name, "Germany");
+        let h: PsbHostname = serde_json::from_str(r#"{"name":"gw","value":"gw.psbproxy.io"}"#).unwrap();
+        assert_eq!(h.value, "gw.psbproxy.io");
+    }
 }

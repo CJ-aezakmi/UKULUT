@@ -14,6 +14,8 @@ import type {
     CyberYozhImportResult,
     CyberYozhRotatingRequest,
     CyberYozhGeneratedProxy,
+    PsbStaticPackageDetails,
+    PsbStaticSubscription,
 } from './types';
 
 // ============================================================================
@@ -167,8 +169,9 @@ export async function psbGetSubUsers(apiKey: string): Promise<any> {
     return await invoke('psb_get_sub_users', { apiKey });
 }
 
-export async function psbCreateSubUser(apiKey: string, subType: string): Promise<any> {
-    return await invoke('psb_create_sub_user', { apiKey, subType });
+/** availableTraffic (GB) funds the sub-user at creation — PSB supports it for Pool 3 only. */
+export async function psbCreateSubUser(apiKey: string, subType: string, availableTraffic?: number): Promise<any> {
+    return await invoke('psb_create_sub_user', { apiKey, subType, availableTraffic: availableTraffic ?? null });
 }
 
 export async function psbGetProducts(): Promise<any[]> {
@@ -203,8 +206,9 @@ export async function psbGetPoolData(apiKey: string, pool: string): Promise<any>
     return await invoke('psb_get_pool_data', { apiKey, pool });
 }
 
-export async function psbGetCountries(apiKey: string, pool: string): Promise<any[]> {
-    return await invoke('psb_get_countries', { apiKey, pool });
+/** subType picks residential / mobile / datacenter countries for Pool 1. */
+export async function psbGetCountries(apiKey: string, pool: string, subType?: string): Promise<any[]> {
+    return await invoke('psb_get_countries', { apiKey, pool, subType: subType ?? null });
 }
 
 export async function psbGetFormats(apiKey: string, pool: string): Promise<any[]> {
@@ -305,6 +309,46 @@ export const sxorg = {
         return result[0]; // Return first created proxy
     },
 };
+
+// ----------------------------------------------------------------------------
+// PSB static proxies (Static Datacenter / Static Residential ISP)
+// ----------------------------------------------------------------------------
+
+export async function psbStaticPackageDetails(apiKey: string, productId: number): Promise<PsbStaticPackageDetails> {
+    return await invoke('psb_static_package_details', { apiKey, productId });
+}
+
+export async function psbStaticSubscriptions(apiKey: string): Promise<PsbStaticSubscription[]> {
+    const data = await invoke<any>('psb_static_subscriptions', { apiKey });
+    return Array.isArray(data) ? data : (data?.data ?? []);
+}
+
+export async function psbStaticBuy(
+    apiKey: string,
+    productId: number,
+    purposeId: number,
+    country: string,
+    packageCount: number,
+    autoRenewal: boolean,
+    usageDescription?: string,
+): Promise<any> {
+    return await invoke('psb_static_buy', {
+        apiKey, productId, purposeId, country, packageCount, autoRenewal,
+        usageDescription: usageDescription || null,
+    });
+}
+
+export async function psbStaticSwap(apiKey: string, id: number): Promise<PsbStaticSubscription> {
+    return await invoke('psb_static_swap', { apiKey, id });
+}
+
+export async function psbStaticRenew(apiKey: string, id: number): Promise<PsbStaticSubscription> {
+    return await invoke('psb_static_renew', { apiKey, id });
+}
+
+export async function psbStaticSetAutoRenewal(apiKey: string, id: number, enabled: boolean): Promise<PsbStaticSubscription> {
+    return await invoke('psb_static_set_auto_renewal', { apiKey, id, enabled });
+}
 
 export const psb = {
     validateKey: async (apiKey: string): Promise<boolean> => {

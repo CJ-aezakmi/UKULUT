@@ -173,3 +173,40 @@ export interface Cookie {
     domain: string;
     path: string;
 }
+
+// PSB static proxies (shapes from psbproxy.io API + account UI)
+export interface PsbStaticPurpose {
+    id: number;
+    display_name: string;
+    /** Keys are country names as PSB expects them in `country` on purchase. */
+    countries?: Record<string, unknown>;
+}
+
+export interface PsbStaticPackageDetails {
+    package?: Record<string, unknown>;
+    purposes?: PsbStaticPurpose[];
+    usage_based?: boolean;
+}
+
+/** `ip_addresses` is `{ ips, login, password }` in the live API (the OpenAPI spec says string[]). */
+export interface PsbStaticCredentials {
+    ips?: string[];
+    login?: string;
+    password?: string;
+}
+
+export interface PsbStaticSubscription {
+    id: number;
+    title: string;
+    purpose_name?: string | null;
+    country?: string | null;
+    ip_addresses?: PsbStaticCredentials | string[] | null;
+    ip_count?: number | null;
+    package_count: number;
+    auto_renewal: boolean;
+    expires_at?: string | null;
+    renewable_until?: string | null;
+    status: 'active' | 'cancelled' | 'expired' | string;
+    category_name?: string | null;
+    stale?: boolean;
+}

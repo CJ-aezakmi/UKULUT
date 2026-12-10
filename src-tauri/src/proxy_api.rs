@@ -304,11 +304,16 @@ impl ProxyApiClient {
     }
 
     /// Create a new sub-user
-    pub async fn psb_create_sub_user(&self, api_key: &str, sub_type: &str) -> Result<PsbSubUser> {
+    /// `available_traffic` (GB) funds the new sub-user from the basic sub-user's balance —
+    /// supported by PSB for residential Pool 3 only.
+    pub async fn psb_create_sub_user(&self, api_key: &str, sub_type: &str, available_traffic: Option<f64>) -> Result<PsbSubUser> {
         let url = format!("{}subUsers", PSB_PROXY_BASE_URL);
-        
-        let form = reqwest::multipart::Form::new()
+
+        let mut form = reqwest::multipart::Form::new()
             .text("type", sub_type.to_string());
+        if let Some(gb) = available_traffic.filter(|g| *g > 0.0) {
+            form = form.text("available_traffic", gb.to_string());
+        }
 
         let response = self.client
             .post(&url)
@@ -553,17 +558,25 @@ impl ProxyApiClient {
     }
 
     /// Get available countries for a pool
-    pub async fn psb_get_countries(&self, api_key: &str, pool: &str) -> Result<Vec<PsbCountry>> {
+    /// `sub_type` (e.g. "mobile-proxy-pool-1") selects the product for Pool 1, whose
+    /// country list differs between residential, mobile and datacenter.
+    pub async fn psb_get_countries(&self, api_key: &str, pool: &str, sub_type: Option<&str>) -> Result<Vec<PsbCountry>> {
         let url = format!("{}residential_proxy/{}/available_countries", PSB_PROXY_BASE_URL, pool);
-        
-        let response = self.client
-            .get(&url)
-            .header("Authorization", format!("Bearer {}", api_key))
-            .send()
-            .await?;
 
+        let mut request = self.client
+            .get(&url)
+            .header("Authorization", format!("Bearer {}", api_key));
+        if let (Some(t), "pool-1") = (sub_type, pool) {
+            request = request.query(&[("type", t)]);
+        }
+        let response = request.send().await?;
+
+        let status = response.status();
         let body = response.text().await.unwrap_or_default();
-        
+        if !status.is_success() {
+            return Err(anyhow!("{}", psb_parse_error(status.as_u16(), &body)));
+        }
+
         let countries: Vec<PsbCountry> = serde_json::from_str(&body)
             .map_err(|e| anyhow!("Failed to parse countries: {}", e))?;
 
@@ -848,5 +861,83 @@ mod tests {
         assert!(serde_json::from_str::<SXOrgBalanceResponse>(bal).unwrap().balance.is_some());
         let err = r#"{"success":false,"message":"Invalid apiKey"}"#;
         assert!(!serde_json::from_str::<SXOrgResponse<serde_json::Value>>(err).unwrap().success);
+    }
+}
+
+
+// ============================================================================
+// PSB static proxies (Static Datacenter / Static Residential ISP)
+// ============================================================================
+
+impl ProxyApiClient {
+    async fn psb_static_call(
+        &self,
+        api_key: &str,
+        method: reqwest::Method,
+        path: &str,
+        form: Option<Vec<(String, String)>>,
+    ) -> Result<serde_json::Value> {
+        let url = format!("{}{}", PSB_PROXY_BASE_URL, path);
+        let mut request = self.client
+            .request(method, &url)
+            .header("Authorization", format!("Bearer {}", api_key));
+        if let Some(fields) = form {
+            request = request.form(&fields);
+        }
+        let response = request.send().await?;
+        let status = response.status();
+        let body = response.text().await.unwrap_or_default();
+        if !status.is_success() {
+            return Err(anyhow!("{}", psb_parse_error(status.as_u16(), &body)));
+        }
+        Ok(serde_json::from_str(&body).unwrap_or(serde_json::Value::Null))
+    }
+
+    /// Purposes and per-purpose countries for a static package product.
+    pub async fn psb_static_package_details(&self, api_key: &str, product_id: u32) -> Result<serde_json::Value> {
+        self.psb_static_call(api_key, reqwest::Method::GET, &format!("static-proxy/packages/{}/details", product_id), None).await
+    }
+
+    pub async fn psb_static_subscriptions(&self, api_key: &str) -> Result<serde_json::Value> {
+        self.psb_static_call(api_key, reqwest::Method::GET, "static-proxy/subscriptions", None).await
+    }
+
+    /// Buys static proxy packages from the account balance.
+    pub async fn psb_static_buy(
+        &self,
+        api_key: &str,
+        product_id: u32,
+        purpose_id: u32,
+        country: &str,
+        package_count: u32,
+        auto_renewal: bool,
+        usage_description: Option<&str>,
+    ) -> Result<serde_json::Value> {
+        let mut form = vec![
+            ("payment_type".to_string(), "balance".to_string()),
+            ("purpose_id".to_string(), purpose_id.to_string()),
+            ("country".to_string(), country.to_string()),
+            ("package_count".to_string(), package_count.max(1).to_string()),
+            ("auto_renewal".to_string(), auto_renewal.to_string()),
+        ];
+        if let Some(d) = usage_description.map(str::trim).filter(|d| !d.is_empty()) {
+            form.push(("usage_description".to_string(), d.chars().take(500).collect()));
+        }
+        self.psb_static_call(api_key, reqwest::Method::POST, &format!("products/{}/buy", product_id), Some(form)).await
+    }
+
+    /// Replaces all IPs of a subscription.
+    pub async fn psb_static_swap(&self, api_key: &str, id: u32) -> Result<serde_json::Value> {
+        self.psb_static_call(api_key, reqwest::Method::POST, &format!("static-proxy/subscriptions/{}/swap", id), None).await
+    }
+
+    /// Renews a subscription for one month from the balance.
+    pub async fn psb_static_renew(&self, api_key: &str, id: u32) -> Result<serde_json::Value> {
+        self.psb_static_call(api_key, reqwest::Method::POST, &format!("static-proxy/subscriptions/{}/renew", id), None).await
+    }
+
+    pub async fn psb_static_set_auto_renewal(&self, api_key: &str, id: u32, enabled: bool) -> Result<serde_json::Value> {
+        let form = vec![("auto_renewal".to_string(), enabled.to_string())];
+        self.psb_static_call(api_key, reqwest::Method::PUT, &format!("static-proxy/subscriptions/{}/auto-renewal", id), Some(form)).await
     }
 }

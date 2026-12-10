@@ -2,6 +2,7 @@ import { useState, useEffect, useCallback } from 'react';
 import { useNotification } from '../utils/notifications';
 import * as api from '../api';
 import { openExternal } from '../utils/external';
+import PsbStaticTab, { type PsbStaticProduct } from './PsbStaticTab';
 
 interface PSBProxyModalProps {
     isOpen: boolean;
@@ -46,12 +47,26 @@ interface Protocol {
     value: string;
 }
 
+/** Product from GET /products (public catalog). */
+interface PsbProduct {
+    id: number;
+    title: string;
+    type: string;
+    price: number;
+    status: boolean;
+    data?: { traffic?: number | string; price_per_gb?: string; ip_count?: number; category_name?: string; usage_based?: boolean };
+}
+
+/** Sub-user types that can be bought & created from the app (pool 2 was retired by PSB). */
+const SUBUSER_TYPES = ['residential-proxy-pool-1', 'residential-proxy-pool-3', 'mobile-proxy-pool-1', 'datacenter-proxy-pool-1'] as const;
+
 export default function PSBProxyModal({ isOpen, onClose, onProxiesImported }: PSBProxyModalProps) {
     const { showNotification } = useNotification();
     const [view, setView] = useState<'login' | 'main'>('login');
     const [loading, setLoading] = useState(false);
     const [apiKey, setApiKey] = useState('');
-    const [tab, setTab] = useState<'proxy' | 'whitelist' | 'subusers'>('proxy');
+    const [tab, setTab] = useState<'proxy' | 'whitelist' | 'subusers' | 'static'>('proxy');
+    const [products, setProducts] = useState<PsbProduct[]>([]);
 
     // Helper: clean Tauri error prefix for user-friendly display
     const cleanError = (err: any): string => {
@@ -83,6 +98,8 @@ export default function PSBProxyModal({ isOpen, onClose, onProxiesImported }: PS
     const [proxyCount, setProxyCount] = useState(10);
     const [generatedProxies, setGeneratedProxies] = useState<string[]>([]);
     const [countrySearch, setCountrySearch] = useState('');
+    const [rotation, setRotation] = useState<'rotating' | 'sticky'>('rotating');
+    const [stickyMinutes, setStickyMinutes] = useState(30);
 
     // Whitelist
     const [myIp, setMyIp] = useState('');
@@ -98,6 +115,8 @@ export default function PSBProxyModal({ isOpen, onClose, onProxiesImported }: PS
 
     // Helper: get human-readable label for SubUser type
     const getSubUserTypeLabel = (type: string): string => {
+        if (type === 'residential-proxy-pool-3') return 'Residential Best';
+        if (type === 'residential-proxy-pool-2') return 'Residential (Pool 2)';
         if (type.includes('mobile')) return 'Mobile';
         if (type.includes('datacenter')) return 'DC';
         return 'Residential';
@@ -105,6 +124,7 @@ export default function PSBProxyModal({ isOpen, onClose, onProxiesImported }: PS
 
     // Helper: get badge color for SubUser type
     const getSubUserBadgeClass = (type: string): string => {
+        if (type === 'residential-proxy-pool-3') return 'bg-amber-500/10 text-amber-300';
         if (type.includes('mobile')) return 'bg-emerald-500/10 text-emerald-400';
         if (type.includes('datacenter')) return 'bg-violet-500/10 text-violet-400';
         return 'bg-[#4a6cf7]/10 text-[#6b8aff]';
@@ -113,19 +133,28 @@ export default function PSBProxyModal({ isOpen, onClose, onProxiesImported }: PS
     // Derived pool from selected SubUser
     const activePool = getPoolFromSubUser(selectedSubUser);
 
-    // Map SubUser type → base product ID (1 GB unit) for buying custom amounts
-    const getBaseProductId = (type: string): number => {
-        if (type.includes('mobile')) return 26;       // Mobile 1 GB = $3
-        if (type.includes('datacenter')) return 38;   // DC 1 GB = $1
-        return 1;                                      // Residential Pool-1 1 GB = $2
+    // Pool 2 is no longer sold (absent from the catalog and API docs); existing pool-2
+    // sub-users still work, so only suggest moving to Pool 3.
+    const poolRetired = activePool === 'pool-2';
+    const isPool3 = activePool === 'pool-3';
+
+    // Base (1 GB) product of a traffic type from the live catalog: buying it with `amount`
+    // gives that many GB. Product ids and prices change with PSB tariffs, so never hardcode them.
+    const getBaseProduct = (type: string): PsbProduct | null =>
+        products
+            .filter(p => p.status && p.type === type)
+            .sort((a, b) => Number(a.data?.traffic ?? 0) - Number(b.data?.traffic ?? 0))[0] || null;
+
+    const getPricePerGb = (type: string): number | null => {
+        const p = getBaseProduct(type);
+        if (!p) return null;
+        const perGb = parseFloat(String(p.data?.price_per_gb ?? ''));
+        return Number.isFinite(perGb) && perGb > 0 ? perGb : p.price / Math.max(1, Number(p.data?.traffic ?? 1));
     };
 
-    // Get price per GB for display
-    const getPricePerGb = (type: string): string => {
-        if (type.includes('mobile')) return '3.00';
-        if (type.includes('datacenter')) return '1.00';
-        return '2.00';
-    };
+    const staticProducts: PsbStaticProduct[] = products
+        .filter(p => p.status && p.type === 'static-proxy-package')
+        .map(p => ({ id: p.id, title: p.title, price: p.price, data: p.data }));
 
     // Open create dialog
     const openCreateDialog = (type: string, label: string) => {
@@ -147,6 +176,7 @@ export default function PSBProxyModal({ isOpen, onClose, onProxiesImported }: PS
             loadSubUsers();
             loadPoolOptions();
             loadMyIp();
+            api.psbGetProducts().then(list => setProducts(Array.isArray(list) ? list : [])).catch(() => setProducts([]));
         }
     }, [view]);
 
@@ -173,7 +203,7 @@ export default function PSBProxyModal({ isOpen, onClose, onProxiesImported }: PS
     const loadPoolOptions = useCallback(async () => {
         try {
             const [countriesData, formatsData, hostnamesData, protocolsData] = await Promise.all([
-                api.psbGetCountries(apiKey, activePool),
+                api.psbGetCountries(apiKey, activePool, selectedSubUser?.type),
                 api.psbGetFormats(apiKey, activePool),
                 api.psbGetHostnames(apiKey, activePool),
                 api.psbGetProtocols(apiKey, activePool),
@@ -185,7 +215,7 @@ export default function PSBProxyModal({ isOpen, onClose, onProxiesImported }: PS
         } catch (error: any) {
             console.error('[PSB] Failed to load pool options:', error);
         }
-    }, [apiKey, activePool]);
+    }, [apiKey, activePool, selectedSubUser?.type]);
 
     const loadMyIp = async () => {
         try {
@@ -240,32 +270,40 @@ export default function PSBProxyModal({ isOpen, onClose, onProxiesImported }: PS
 
     const handleCreateSubUser = async () => {
         if (!pendingCreate) return;
-        const gb = parseFloat(customGb);
-        if (!gb || gb <= 0) {
-            showNotification('Ошибка', 'Введите количество ГБ больше 0', 'warning');
+        const gb = parseInt(customGb, 10);
+        if (!gb || gb < 1) {
+            showNotification('Ошибка', 'Введите целое количество ГБ, минимум 1', 'warning');
+            return;
+        }
+        const product = getBaseProduct(pendingCreate.type);
+        const pricePerGb = getPricePerGb(pendingCreate.type);
+        if (!product || pricePerGb === null) {
+            showNotification('Ошибка', 'PSB сейчас не продаёт этот тип трафика. Обновите окно или купите в личном кабинете.', 'error');
             return;
         }
 
         setCreatingSubUser(true);
         try {
-            const productId = getBaseProductId(pendingCreate.type);
-            const pricePerGb = getPricePerGb(pendingCreate.type);
-            const totalPrice = (gb * parseFloat(pricePerGb)).toFixed(2);
+            const totalPrice = (gb * pricePerGb).toFixed(2);
 
-            // Step 1: Buy traffic
-            showNotification('Покупка', `Покупка ${gb} ГБ ($${totalPrice})...`, 'info');
-            await api.psbBuyProduct(apiKey, productId, 'balance', gb);
+            // Step 1: Buy traffic (lands on the basic sub-user of this type)
+            showNotification('Покупка', `Покупка ${gb} ГБ (~$${totalPrice})...`, 'info');
+            await api.psbBuyProduct(apiKey, product.id, 'balance', gb);
 
-            // Step 2: Create SubUser
+            // Step 2: Create the sub-user. Pool 3 is funded at creation; others via give-traffic.
             showNotification('Создание', `Создание SubUser (${pendingCreate.label})...`, 'info');
-            const result = await api.psbCreateSubUser(apiKey, pendingCreate.type);
+            const fundAtCreate = pendingCreate.type === 'residential-proxy-pool-3';
+            const result = await api.psbCreateSubUser(apiKey, pendingCreate.type, fundAtCreate ? gb : undefined);
 
-            // Step 3: Give traffic to SubUser
-            try {
-                await api.psbGiveTraffic(apiKey, result.id, gb);
-                showNotification('Успех', `SubUser #${result.id} создан, выдано ${gb} ГБ ($${totalPrice})`, 'success');
-            } catch (trafficError: any) {
-                showNotification('Внимание', `SubUser #${result.id} создан, ${gb} ГБ куплено, но не удалось выдать: ${cleanError(trafficError)}. Трафик на основном аккаунте.`, 'warning');
+            if (fundAtCreate) {
+                showNotification('Успех', `SubUser #${result.id} создан, выдано ${gb} ГБ (~$${totalPrice})`, 'success');
+            } else {
+                try {
+                    await api.psbGiveTraffic(apiKey, result.id, gb);
+                    showNotification('Успех', `SubUser #${result.id} создан, выдано ${gb} ГБ (~$${totalPrice})`, 'success');
+                } catch (trafficError: any) {
+                    showNotification('Внимание', `SubUser #${result.id} создан, ${gb} ГБ куплено, но не удалось выдать: ${cleanError(trafficError)}. Трафик на основном аккаунте.`, 'warning');
+                }
             }
 
             await loadSubUsers();
@@ -299,13 +337,17 @@ export default function PSBProxyModal({ isOpen, onClose, onProxiesImported }: PS
         try {
             const params: any = {
                 subUser_id: selectedSubUser.id,
-                type: selectedSubUser.type,
                 format: selectedFormat,
                 hostname: selectedHostname,
                 protocol: selectedProtocol,
-                rotation: 'rotating',
+                rotation: isPool3 ? rotation : 'rotating',
                 proxy_count: proxyCount,
             };
+            if (isPool3) {
+                if (rotation === 'sticky') params.lifetime = Math.max(3, Math.min(1440, stickyMinutes));
+            } else {
+                params.type = selectedSubUser.type;
+            }
             if (selectedCountry) {
                 params.location = selectedCountry;
             }
@@ -503,7 +545,7 @@ export default function PSBProxyModal({ isOpen, onClose, onProxiesImported }: PS
                     {view === 'main' && (
                         <div>
                             {/* No SubUser Warning */}
-                            {subUsers.length === 0 && (
+                            {subUsers.length === 0 && tab !== 'static' && (
                                 <div className="mx-6 mt-5 border border-amber-500/20 bg-amber-500/5 rounded-lg p-4 flex items-start gap-3">
                                     <div className="w-8 h-8 rounded-lg bg-amber-500/10 flex items-center justify-center shrink-0 mt-0.5">
                                         <svg className="w-4 h-4 text-amber-400" fill="none" stroke="currentColor" viewBox="0 0 24 24">
@@ -541,6 +583,7 @@ export default function PSBProxyModal({ isOpen, onClose, onProxiesImported }: PS
                                         ['proxy', 'Генератор', 'M13 10V3L4 14h7v7l9-11h-7z'],
                                         ['whitelist', 'Whitelist', 'M9 12l2 2 4-4m5.618-4.016A11.955 11.955 0 0112 2.944a11.955 11.955 0 01-8.618 3.04A12.02 12.02 0 003 9c0 5.591 3.824 10.29 9 11.622 5.176-1.332 9-6.03 9-11.622 0-1.042-.133-2.052-.382-3.016z'],
                                         ['subusers', 'SubUsers', 'M12 4.354a4 4 0 110 5.292M15 21H3v-1a6 6 0 0112 0v1zm0 0h6v-1a6 6 0 00-9-5.197m13.5-9a2.5 2.5 0 11-5 0 2.5 2.5 0 015 0zM12.5 6.5a2.5 2.5 0 11-5 0 2.5 2.5 0 015 0z'],
+                                        ['static', 'Статические', 'M5 12h14M5 12a2 2 0 01-2-2V6a2 2 0 012-2h14a2 2 0 012 2v4a2 2 0 01-2 2M5 12a2 2 0 00-2 2v4a2 2 0 002 2h14a2 2 0 002-2v-4a2 2 0 00-2-2m-2-4h.01M17 16h.01'],
                                     ] as const).map(([key, label, icon]) => (
                                         <button
                                             key={key}
@@ -555,6 +598,7 @@ export default function PSBProxyModal({ isOpen, onClose, onProxiesImported }: PS
                                                 <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={1.8} d={icon} />
                                             </svg>
                                             {label}
+                                            {key === 'static' && <span className="text-[8px] font-bold px-1 py-px rounded bg-amber-500/20 text-amber-300">NEW</span>}
                                         </button>
                                     ))}
                                 </div>
@@ -582,6 +626,12 @@ export default function PSBProxyModal({ isOpen, onClose, onProxiesImported }: PS
                                                         </option>
                                                     ))}
                                                 </select>
+                                            </div>
+                                        )}
+
+                                        {poolRetired && (
+                                            <div className="border border-amber-500/20 bg-amber-500/5 rounded-lg px-4 py-3 text-xs text-amber-200/80">
+                                                PSB больше не продаёт трафик Pool 2 — остаток на этом SubUser работает, но пополнить его нельзя. Новый пул <span className="text-amber-300 font-medium">Residential Best (Pool 3)</span> дешевле — создайте SubUser на вкладке SubUsers.
                                             </div>
                                         )}
 
@@ -658,6 +708,28 @@ export default function PSBProxyModal({ isOpen, onClose, onProxiesImported }: PS
                                                     )}
                                                 </select>
                                             </div>
+                                            {isPool3 && (
+                                                <div>
+                                                    <label className={labelCls}>Ротация</label>
+                                                    <select value={rotation} onChange={(e) => setRotation(e.target.value as 'rotating' | 'sticky')} className={selectCls}>
+                                                        <option value="rotating">Новый IP на каждый запрос</option>
+                                                        <option value="sticky">Sticky — фиксированный IP</option>
+                                                    </select>
+                                                </div>
+                                            )}
+                                            {isPool3 && rotation === 'sticky' && (
+                                                <div>
+                                                    <label className={labelCls}>Время жизни IP, мин</label>
+                                                    <input
+                                                        type="number"
+                                                        value={stickyMinutes}
+                                                        onChange={(e) => setStickyMinutes(Math.max(3, Math.min(1440, parseInt(e.target.value) || 30)))}
+                                                        min={3}
+                                                        max={1440}
+                                                        className={inputCls}
+                                                    />
+                                                </div>
+                                            )}
                                             <div>
                                                 <label className={labelCls}>Количество</label>
                                                 <input
@@ -811,6 +883,16 @@ export default function PSBProxyModal({ isOpen, onClose, onProxiesImported }: PS
                                     </div>
                                 )}
 
+                                {/* ===== STATIC TAB ===== */}
+                                {tab === 'static' && (
+                                    <PsbStaticTab
+                                        apiKey={apiKey}
+                                        products={staticProducts}
+                                        notify={showNotification}
+                                        onProxiesImported={onProxiesImported}
+                                    />
+                                )}
+
                                 {/* ===== SUBUSERS TAB ===== */}
                                 {tab === 'subusers' && (
                                     <div className="space-y-4">
@@ -824,7 +906,17 @@ export default function PSBProxyModal({ isOpen, onClose, onProxiesImported }: PS
                                                     ),
                                                     gradient: 'from-blue-500 to-indigo-600',
                                                     glow: 'shadow-blue-500/25',
-                                                    desc: 'Ротация'
+                                                    desc: 'Pool 1'
+                                                },
+                                                {
+                                                    type: 'residential-proxy-pool-3',
+                                                    label: 'Residential Best',
+                                                    icon: (
+                                                        <svg className="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={1.5} d="M11.48 3.499a.562.562 0 011.04 0l2.125 5.111a.563.563 0 00.475.345l5.518.442c.499.04.701.663.321.988l-4.204 3.602a.563.563 0 00-.182.557l1.285 5.385a.562.562 0 01-.84.61l-4.725-2.885a.563.563 0 00-.586 0L6.982 20.54a.562.562 0 01-.84-.61l1.285-5.386a.562.562 0 00-.182-.557l-4.204-3.602a.563.563 0 01.321-.988l5.518-.442a.563.563 0 00.475-.345L11.48 3.5z" /></svg>
+                                                    ),
+                                                    gradient: 'from-amber-400 to-orange-600',
+                                                    glow: 'shadow-amber-500/25',
+                                                    desc: 'Pool 3 · NEW'
                                                 },
                                                 {
                                                     type: 'mobile-proxy-pool-1',
@@ -846,7 +938,7 @@ export default function PSBProxyModal({ isOpen, onClose, onProxiesImported }: PS
                                                     glow: 'shadow-violet-500/25',
                                                     desc: 'Быстрый'
                                                 },
-                                            ]).map(btn => (
+                                            ]).filter(btn => (SUBUSER_TYPES as readonly string[]).includes(btn.type)).map(btn => (
                                                 <button
                                                     key={btn.type}
                                                     onClick={() => openCreateDialog(btn.type, btn.label)}
@@ -858,7 +950,9 @@ export default function PSBProxyModal({ isOpen, onClose, onProxiesImported }: PS
                                                         {btn.icon}
                                                         <span className="flex flex-col items-start leading-none">
                                                             <span>{btn.label}</span>
-                                                            <span className="text-[8px] font-normal opacity-70">{btn.desc}</span>
+                                                            <span className="text-[8px] font-normal opacity-70">
+                                                                {btn.desc}{getPricePerGb(btn.type) !== null ? ` · $${getPricePerGb(btn.type)!.toFixed(2)}/ГБ` : ''}
+                                                            </span>
                                                         </span>
                                                     </span>
                                                 </button>
@@ -893,8 +987,8 @@ export default function PSBProxyModal({ isOpen, onClose, onProxiesImported }: PS
                                                             type="number"
                                                             value={customGb}
                                                             onChange={(e) => setCustomGb(e.target.value)}
-                                                            min={0.1}
-                                                            step={0.1}
+                                                            min={1}
+                                                            step={1}
                                                             placeholder="Например: 1, 5, 10..."
                                                             className="flex-1 px-3.5 py-2.5 bg-[#0f0f0f] border border-[#2a2a2a] rounded-lg text-sm text-white placeholder-gray-600 focus:outline-none focus:border-[#4a6cf7] focus:ring-1 focus:ring-[#4a6cf7]/20 transition-all"
                                                         />
@@ -915,22 +1009,30 @@ export default function PSBProxyModal({ isOpen, onClose, onProxiesImported }: PS
                                                             </button>
                                                         ))}
                                                     </div>
-                                                    <p className="text-[10px] text-gray-600 mt-1.5">
-                                                        Цена: <span className="text-gray-400">${pendingCreate ? getPricePerGb(pendingCreate.type) : '?'}/ГБ</span>
-                                                        {customGb && parseFloat(customGb) > 0 && pendingCreate && (
-                                                            <> &middot; Итого: <span className="text-emerald-400">${(parseFloat(customGb) * parseFloat(getPricePerGb(pendingCreate.type))).toFixed(2)}</span></>
-                                                        )}
-                                                        {' '}&middot; Оплата с баланса PSB
-                                                    </p>
+                                                    {(() => {
+                                                        const perGb = getPricePerGb(pendingCreate.type);
+                                                        const gb = parseInt(customGb, 10);
+                                                        return (
+                                                            <p className="text-[10px] text-gray-600 mt-1.5">
+                                                                Цена: <span className="text-gray-400">{perGb !== null ? `$${perGb.toFixed(2)}/ГБ` : 'загрузка…'}</span>
+                                                                {perGb !== null && gb > 0 && (
+                                                                    <> &middot; Итого: <span className="text-emerald-400">~${(gb * perGb).toFixed(2)}</span></>
+                                                                )}
+                                                                {' '}&middot; Оплата с баланса PSB, скидки за объём применяет PSB
+                                                            </p>
+                                                        );
+                                                    })()}
                                                 </div>
                                                 <button
                                                     onClick={handleCreateSubUser}
-                                                    disabled={creatingSubUser || !customGb || parseFloat(customGb) <= 0}
+                                                    disabled={creatingSubUser || !(parseInt(customGb, 10) >= 1) || getPricePerGb(pendingCreate.type) === null}
                                                     className="w-full px-4 py-2.5 bg-[#4a6cf7] hover:bg-[#3d5de0] text-white rounded-lg text-xs font-medium transition-colors disabled:opacity-40 disabled:cursor-not-allowed"
                                                 >
-                                                    {creatingSubUser ? 'Покупка и создание...' : customGb && parseFloat(customGb) > 0 && pendingCreate
-                                                        ? `Купить ${customGb} ГБ ($${(parseFloat(customGb) * parseFloat(getPricePerGb(pendingCreate.type))).toFixed(2)}) и создать SubUser`
-                                                        : 'Введите количество ГБ'}
+                                                    {creatingSubUser
+                                                        ? 'Покупка и создание...'
+                                                        : parseInt(customGb, 10) >= 1 && getPricePerGb(pendingCreate.type) !== null
+                                                            ? `Купить ${parseInt(customGb, 10)} ГБ (~$${(parseInt(customGb, 10) * getPricePerGb(pendingCreate.type)!).toFixed(2)}) и создать SubUser`
+                                                            : 'Введите количество ГБ'}
                                                 </button>
                                             </div>
                                         )}
@@ -1006,9 +1108,11 @@ export default function PSBProxyModal({ isOpen, onClose, onProxiesImported }: PS
                                             <svg className="w-4 h-4 text-gray-600 shrink-0 mt-0.5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={1.5} d="M13 16h-1v-4h-1m1-4h.01M21 12a9 9 0 11-18 0 9 9 0 0118 0z" /></svg>
                                             <p className="text-xs text-gray-500 leading-relaxed">
                                                 <span className="text-gray-400">SubUser</span> — подключение к пулу с отдельным балансом.{' '}
-                                                <span className="text-gray-400">Residential</span> — ротация, по GB.{' '}
+                                                <span className="text-gray-400">Residential</span> — Pool 1, по GB.{' '}
+                                                <span className="text-gray-400">Residential Best</span> — новый Pool 3, дешевле за GB, есть sticky-сессии.{' '}
                                                 <span className="text-gray-400">Mobile</span> — мобильные прокси.{' '}
                                                 <span className="text-gray-400">DC</span> — датацентр прокси. Трафик выдаётся из баланса основного аккаунта.
+                                                Статические IP на месяц — вкладка <span className="text-gray-400">Статические</span>.
                                             </p>
                                         </div>
                                     </div>

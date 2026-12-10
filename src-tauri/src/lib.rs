@@ -96,6 +96,12 @@ pub fn run() {
       commands::psb_remove_whitelist_ip,
       commands::psb_get_my_ip,
       commands::psb_import_proxy,
+      commands::psb_static_package_details,
+      commands::psb_static_subscriptions,
+      commands::psb_static_buy,
+      commands::psb_static_swap,
+      commands::psb_static_renew,
+      commands::psb_static_set_auto_renewal,
     ])
     .run(tauri::generate_context!())
     .expect("error while running tauri application");
