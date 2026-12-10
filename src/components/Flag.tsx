@@ -20,16 +20,7 @@ interface FlagProps {
 export default function Flag({ code, className = 'w-5 h-[15px]' }: FlagProps) {
     const cc = (code || '').trim().toUpperCase();
     const url = cc === 'UK' ? BY_CODE.GB : BY_CODE[cc];
-    if (!url) {
-        return (
-            <span className={`${className} inline-flex items-center justify-center rounded-[3px] bg-zinc-100 text-zinc-400 shrink-0`} title="Несколько стран">
-                <svg className="w-3 h-3" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                    <circle cx="12" cy="12" r="9" strokeWidth={2} />
-                    <path strokeWidth={2} d="M3 12h18M12 3a14 14 0 010 18M12 3a14 14 0 000 18" />
-                </svg>
-            </span>
-        );
-    }
+    if (!url) return null; // several countries / unknown code: no flag
     return (
         <img
             src={url}
