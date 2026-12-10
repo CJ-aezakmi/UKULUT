@@ -49,10 +49,11 @@ const CATEGORIES: { key: Category; title: string; about: string }[] = [
     { key: 'static', title: 'Статические', about: '' },
 ];
 
-const RES_POOLS: { key: ResPool; title: string }[] = [
-    { key: 'pool-1', title: 'Pool 1' },
-    { key: 'pool-3', title: 'Pool 3 Best price' },
-    { key: 'pool-2', title: 'Pool 2 (продажи закрыты)' },
+/** Residential tariffs as PSB names them on its site (Premium = pool-1, Best price = pool-3). */
+const RES_POOLS: { key: ResPool; title: string; ips: string; about: string }[] = [
+    { key: 'pool-1', title: 'Premium', ips: '90M+ IP', about: 'Максимальный охват и гибкая ротация с выбором страны, штата, города и ASN' },
+    { key: 'pool-3', title: 'Best price', ips: '30M+ IP', about: 'Выгодная цена, выбор страны, штата, города и ASN' },
+    { key: 'pool-2', title: 'Старый тариф', ips: '', about: 'Продажи закрыты, работает только остаток трафика' },
 ];
 
 const PSB_KEY_URL = 'http://psbproxy.io/?utm_source=partner&utm_medium=soft&utm_term=antic&utm_campaign=openincognito';
@@ -110,7 +111,7 @@ export default function PSBProxyModal({ isOpen, onClose, onProxiesImported }: PS
     const [loggingIn, setLoggingIn] = useState(false);
 
     const [category, setCategory] = useState<Category>('residential');
-    const [resPool, setResPool] = useState<ResPool>('pool-3');
+    const [resPool, setResPool] = useState<ResPool>('pool-1');
     const [products, setProducts] = useState<PsbProduct[]>([]);
     const [subUsers, setSubUsers] = useState<SubUser[]>([]);
     const [subUsersLoaded, setSubUsersLoaded] = useState(false);
@@ -162,6 +163,15 @@ export default function PSBProxyModal({ isOpen, onClose, onProxiesImported }: PS
         const perGb = parseFloat(String(p.data?.price_per_gb ?? ''));
         return Number.isFinite(perGb) && perGb > 0 ? perGb : p.price / Math.max(1, Number(p.data?.traffic ?? 1));
     }, [baseProduct]);
+
+    /** Lowest per-GB price over all volume tiers — what PSB advertises as «от $… за ГБ». */
+    const minPricePerGb = useCallback((type: string): number | null => {
+        const prices = products
+            .filter(p => p.status && p.type === type)
+            .map(p => parseFloat(String(p.data?.price_per_gb ?? '')))
+            .filter(n => Number.isFinite(n) && n > 0);
+        return prices.length ? Math.min(...prices) : null;
+    }, [products]);
 
     const staticProducts: PsbStaticProduct[] = products
         .filter(p => p.status && p.type === 'static-proxy-package')
@@ -441,14 +451,18 @@ export default function PSBProxyModal({ isOpen, onClose, onProxiesImported }: PS
 
             {category === 'residential' && (
                 <div>
-                    <label className={labelCls}>Пул</label>
+                    <label className={labelCls}>Тариф</label>
                     <div className="flex gap-2">
                         {RES_POOLS.filter(p => p.key !== 'pool-2' || hasPool2).map(p => {
-                            const price = pricePerGb(`residential-proxy-${p.key}`);
+                            const from = minPricePerGb(`residential-proxy-${p.key}`);
                             return (
-                                <button key={p.key} onClick={() => setResPool(p.key)} className={segBtn(resPool === p.key)}>
-                                    <div className="font-medium">{p.title}</div>
-                                    <div className="text-xs text-gray-500 mt-0.5">{price !== null ? `$${price.toFixed(2)} за ГБ` : p.key === 'pool-2' ? 'только остаток трафика' : '—'}</div>
+                                <button key={p.key} onClick={() => setResPool(p.key)} className={`${segBtn(resPool === p.key)} flex flex-col justify-start`}>
+                                    <div className="flex items-baseline justify-between gap-2">
+                                        <span className="font-medium text-[15px]">{p.title}</span>
+                                        {from !== null && <span className="text-xs text-gray-400 shrink-0">от ${from.toFixed(2)} за ГБ</span>}
+                                    </div>
+                                    {p.ips && <div className="text-xs text-[#6b8aff] mt-0.5">{p.ips}</div>}
+                                    <div className="text-xs text-gray-500 mt-1 leading-snug">{p.about}</div>
                                 </button>
                             );
                         })}
@@ -512,7 +526,7 @@ export default function PSBProxyModal({ isOpen, onClose, onProxiesImported }: PS
                 {buyMode !== null && renderBuyForm()}
 
                 {pool === 'pool-2' && (
-                    <p className="text-xs text-amber-300/80">PSB больше не продаёт Pool 2: остаток трафика работает, для новых покупок выберите Pool 3.</p>
+                    <p className="text-xs text-amber-300/80">PSB больше не продаёт этот тариф: остаток трафика работает, для новых покупок выберите Premium или Best price.</p>
                 )}
             </section>
 
