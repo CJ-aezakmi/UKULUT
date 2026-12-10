@@ -80,3 +80,6 @@ download_*.py
 GeoLite2-*.mmdb
 *.mmdb
 кибереж хтмл/
+
+# Локальные скриншоты для отчётов
+screenshots/

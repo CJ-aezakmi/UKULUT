@@ -115,7 +115,7 @@ export default function PSBProxyModal({ isOpen, onClose, onProxiesImported }: PS
 
     // Helper: get human-readable label for SubUser type
     const getSubUserTypeLabel = (type: string): string => {
-        if (type === 'residential-proxy-pool-3') return 'Residential Best';
+        if (type === 'residential-proxy-pool-3') return 'Residential · Pool 3';
         if (type === 'residential-proxy-pool-2') return 'Residential (Pool 2)';
         if (type.includes('mobile')) return 'Mobile';
         if (type.includes('datacenter')) return 'DC';
@@ -124,7 +124,6 @@ export default function PSBProxyModal({ isOpen, onClose, onProxiesImported }: PS
 
     // Helper: get badge color for SubUser type
     const getSubUserBadgeClass = (type: string): string => {
-        if (type === 'residential-proxy-pool-3') return 'bg-amber-500/10 text-amber-300';
         if (type.includes('mobile')) return 'bg-emerald-500/10 text-emerald-400';
         if (type.includes('datacenter')) return 'bg-violet-500/10 text-violet-400';
         return 'bg-[#4a6cf7]/10 text-[#6b8aff]';
@@ -598,7 +597,6 @@ export default function PSBProxyModal({ isOpen, onClose, onProxiesImported }: PS
                                                 <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={1.8} d={icon} />
                                             </svg>
                                             {label}
-                                            {key === 'static' && <span className="text-[8px] font-bold px-1 py-px rounded bg-amber-500/20 text-amber-300">NEW</span>}
                                         </button>
                                     ))}
                                 </div>
@@ -631,7 +629,7 @@ export default function PSBProxyModal({ isOpen, onClose, onProxiesImported }: PS
 
                                         {poolRetired && (
                                             <div className="border border-amber-500/20 bg-amber-500/5 rounded-lg px-4 py-3 text-xs text-amber-200/80">
-                                                PSB больше не продаёт трафик Pool 2 — остаток на этом SubUser работает, но пополнить его нельзя. Новый пул <span className="text-amber-300 font-medium">Residential Best (Pool 3)</span> дешевле — создайте SubUser на вкладке SubUsers.
+                                                PSB больше не продаёт Pool 2. Остаток трафика работает, для новых покупок используйте Pool 3.
                                             </div>
                                         )}
 
@@ -910,13 +908,13 @@ export default function PSBProxyModal({ isOpen, onClose, onProxiesImported }: PS
                                                 },
                                                 {
                                                     type: 'residential-proxy-pool-3',
-                                                    label: 'Residential Best',
+                                                    label: 'Residential',
                                                     icon: (
-                                                        <svg className="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={1.5} d="M11.48 3.499a.562.562 0 011.04 0l2.125 5.111a.563.563 0 00.475.345l5.518.442c.499.04.701.663.321.988l-4.204 3.602a.563.563 0 00-.182.557l1.285 5.385a.562.562 0 01-.84.61l-4.725-2.885a.563.563 0 00-.586 0L6.982 20.54a.562.562 0 01-.84-.61l1.285-5.386a.562.562 0 00-.182-.557l-4.204-3.602a.563.563 0 01.321-.988l5.518-.442a.563.563 0 00.475-.345L11.48 3.5z" /></svg>
+                                                        <svg className="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={1.5} d="M12 21a9.004 9.004 0 008.716-6.747M12 21a9.004 9.004 0 01-8.716-6.747M12 21c2.485 0 4.5-4.03 4.5-9S14.485 3 12 3m0 18c-2.485 0-4.5-4.03-4.5-9S9.515 3 12 3m0 0a8.997 8.997 0 017.843 4.582M12 3a8.997 8.997 0 00-7.843 4.582m15.686 0A11.953 11.953 0 0112 10.5c-2.998 0-5.74-1.1-7.843-2.918m15.686 0A8.959 8.959 0 0121 12c0 .778-.099 1.533-.284 2.253m0 0A17.919 17.919 0 0112 16.5a17.92 17.92 0 01-8.716-2.247m0 0A8.966 8.966 0 013 12c0-1.264.26-2.466.733-3.559" /></svg>
                                                     ),
-                                                    gradient: 'from-amber-400 to-orange-600',
-                                                    glow: 'shadow-amber-500/25',
-                                                    desc: 'Pool 3 · NEW'
+                                                    gradient: 'from-sky-500 to-blue-600',
+                                                    glow: 'shadow-sky-500/25',
+                                                    desc: 'Pool 3'
                                                 },
                                                 {
                                                     type: 'mobile-proxy-pool-1',
@@ -951,7 +949,7 @@ export default function PSBProxyModal({ isOpen, onClose, onProxiesImported }: PS
                                                         <span className="flex flex-col items-start leading-none">
                                                             <span>{btn.label}</span>
                                                             <span className="text-[8px] font-normal opacity-70">
-                                                                {btn.desc}{getPricePerGb(btn.type) !== null ? ` · $${getPricePerGb(btn.type)!.toFixed(2)}/ГБ` : ''}
+                                                                {btn.desc}
                                                             </span>
                                                         </span>
                                                     </span>
@@ -1018,7 +1016,7 @@ export default function PSBProxyModal({ isOpen, onClose, onProxiesImported }: PS
                                                                 {perGb !== null && gb > 0 && (
                                                                     <> &middot; Итого: <span className="text-emerald-400">~${(gb * perGb).toFixed(2)}</span></>
                                                                 )}
-                                                                {' '}&middot; Оплата с баланса PSB, скидки за объём применяет PSB
+                                                                {' '}&middot; Оплата с баланса PSB
                                                             </p>
                                                         );
                                                     })()}
@@ -1108,11 +1106,9 @@ export default function PSBProxyModal({ isOpen, onClose, onProxiesImported }: PS
                                             <svg className="w-4 h-4 text-gray-600 shrink-0 mt-0.5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={1.5} d="M13 16h-1v-4h-1m1-4h.01M21 12a9 9 0 11-18 0 9 9 0 0118 0z" /></svg>
                                             <p className="text-xs text-gray-500 leading-relaxed">
                                                 <span className="text-gray-400">SubUser</span> — подключение к пулу с отдельным балансом.{' '}
-                                                <span className="text-gray-400">Residential</span> — Pool 1, по GB.{' '}
-                                                <span className="text-gray-400">Residential Best</span> — новый Pool 3, дешевле за GB, есть sticky-сессии.{' '}
+                                                <span className="text-gray-400">Residential</span> — Pool 1 или Pool 3, по GB.{' '}
                                                 <span className="text-gray-400">Mobile</span> — мобильные прокси.{' '}
                                                 <span className="text-gray-400">DC</span> — датацентр прокси. Трафик выдаётся из баланса основного аккаунта.
-                                                Статические IP на месяц — вкладка <span className="text-gray-400">Статические</span>.
                                             </p>
                                         </div>
                                     </div>
